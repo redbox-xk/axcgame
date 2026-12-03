@@ -1,0 +1,539 @@
+// AUREXIA UNIVERSE OS - DATABASE SCHEMA
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// AUTHENTICATION & USERS
+// ==========================================
+
+model User {
+  id                String    @id @default(cuid())
+  email             String    @unique
+  name              String?
+  passwordHash      String
+  avatar            String?
+  bio               String?
+  
+  // Blockchain
+  wallets           Wallet[]
+  
+  // Preferences
+  theme             String    @default("dark")
+  language          String    @default("en")
+  twoFactorEnabled  Boolean   @default(false)
+  
+  // Relations
+  organizations     UserOrganization[]
+  projects          Project[]
+  tasks             Task[]
+  documents         Document[]
+  aiAgents          AIAgent[]
+  automations       Automation[]
+  subscriptions     Subscription[]
+  invoices          Invoice[]
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  lastLogin         DateTime?
+  
+  @@index([email])
+}
+
+// ==========================================
+// BLOCKCHAIN & WALLETS
+// ==========================================
+
+model Wallet {
+  id                String    @id @default(cuid())
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  address           String    @unique
+  chainId           Int
+  chain             String    // ethereum, polygon, solana, etc
+  type              String    // metamask, walletconnect, safe, etc
+  publicKey         String?
+  
+  balance           Decimal   @default(0)
+  tokenBalances     TokenBalance[]
+  transactions      Transaction[]
+  nfts              NFT[]
+  
+  isDefault         Boolean   @default(false)
+  isActive          Boolean   @default(true)
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  @@unique([userId, chainId])
+  @@index([userId])
+  @@index([address])
+}
+
+model TokenBalance {
+  id                String    @id @default(cuid())
+  walletId          String
+  wallet            Wallet    @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  
+  tokenAddress      String
+  tokenSymbol       String
+  tokenName         String
+  balance           Decimal
+  decimals          Int
+  
+  updatedAt         DateTime  @updatedAt
+  
+  @@unique([walletId, tokenAddress])
+}
+
+model Transaction {
+  id                String    @id @default(cuid())
+  walletId          String
+  wallet            Wallet    @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  
+  hash              String    @unique
+  from              String
+  to                String
+  value             Decimal
+  gasPrice          Decimal?
+  gasUsed           Decimal?
+  nonce             Int?
+  
+  type              String    // send, receive, contract, swap, stake
+  status            String    // pending, success, failed
+  
+  tokenAddress      String?
+  tokenSymbol       String?
+  
+  blockNumber       BigInt?
+  timestamp         DateTime?
+  
+  createdAt         DateTime  @default(now())
+  
+  @@index([walletId])
+  @@index([hash])
+  @@index([status])
+}
+
+model NFT {
+  id                String    @id @default(cuid())
+  walletId          String
+  wallet            Wallet    @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  
+  contractAddress   String
+  tokenId           String
+  chainId           Int
+  
+  name              String
+  description       String?
+  image             String?
+  metadata          Json?
+  
+  rarity            String    // common, rare, epic, legendary
+  powerScore        Int
+  attributes        Json
+  
+  isListed          Boolean   @default(false)
+  listingPrice      Decimal?
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  @@unique([chainId, contractAddress, tokenId])
+  @@index([walletId])
+}
+
+// ==========================================
+// ORGANIZATIONS & TEAMS
+// ==========================================
+
+model Organization {
+  id                String    @id @default(cuid())
+  name              String
+  slug              String    @unique
+  logo              String?
+  description       String?
+  
+  members           UserOrganization[]
+  projects          Project[]
+  teams             Team[]
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  @@index([slug])
+}
+
+model UserOrganization {
+  id                String    @id @default(cuid())
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  role              String    // owner, admin, member, viewer
+  joinedAt          DateTime  @default(now())
+  
+  @@unique([userId, organizationId])
+  @@index([userId])
+  @@index([organizationId])
+}
+
+model Team {
+  id                String    @id @default(cuid())
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  name              String
+  description       String?
+  members           TeamMember[]
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  @@index([organizationId])
+}
+
+model TeamMember {
+  id                String    @id @default(cuid())
+  teamId            String
+  team              Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  
+  userId            String
+  role              String    @default("member")
+  
+  @@unique([teamId, userId])
+}
+
+// ==========================================
+// PROJECTS & TASKS
+// ==========================================
+
+model Project {
+  id                String    @id @default(cuid())
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  name              String
+  description       String?
+  icon              String?
+  color             String?
+  
+  status            String    @default("active") // active, archived, completed
+  priority          String    @default("medium")
+  
+  tasks             Task[]
+  documents         Document[]
+  automations       Automation[]
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  @@index([userId])
+}
+
+model Task {
+  id                String    @id @default(cuid())
+  projectId         String
+  project           Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  title             String
+  description       String?
+  
+  status            String    @default("todo") // todo, in_progress, review, done
+  priority          String    @default("medium")
+  
+  dueDate           DateTime?
+  completedAt       DateTime?
+  
+  subtasks          Subtask[]
+  comments          Comment[]
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  @@index([projectId])
+  @@index([userId])
+  @@index([status])
+}
+
+model Subtask {
+  id                String    @id @default(cuid())
+  taskId            String
+  task              Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  
+  title             String
+  completed         Boolean   @default(false)
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  @@index([taskId])
+}
+
+model Comment {
+  id                String    @id @default(cuid())
+  taskId            String
+  task              Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  
+  content           String
+  authorId          String
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  @@index([taskId])
+}
+
+// ==========================================
+// DOCUMENTS & KNOWLEDGE
+// ==========================================
+
+model Document {
+  id                String    @id @default(cuid())
+  projectId         String?
+  project           Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  title             String
+  content           String
+  contentType       String    // markdown, html, plaintext
+  
+  tags              String[]  @default([])
+  isPublished       Boolean   @default(false)
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  @@index([userId])
+  @@index([projectId])
+}
+
+// ==========================================
+// AI AGENTS
+// ==========================================
+
+model AIAgent {
+  id                String    @id @default(cuid())
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  name              String
+  type              String    // developer, research, finance, etc
+  description       String?
+  
+  systemPrompt      String
+  capabilities      String[]  @default([])
+  
+  status            String    @default("idle")
+  lastActive        DateTime?
+  
+  memory            Memory[]
+  tasks             AITask[]
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  @@index([userId])
+}
+
+model Memory {
+  id                String    @id @default(cuid())
+  agentId           String
+  agent             AIAgent   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  
+  role              String    // user, assistant
+  content           String
+  
+  createdAt         DateTime  @default(now())
+  
+  @@index([agentId])
+}
+
+model AITask {
+  id                String    @id @default(cuid())
+  agentId           String
+  agent             AIAgent   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  
+  title             String
+  description       String?
+  
+  status            String    // pending, working, completed, failed
+  result            String?
+  
+  createdAt         DateTime  @default(now())
+  completedAt       DateTime?
+  
+  @@index([agentId])
+  @@index([status])
+}
+
+// ==========================================
+// AUTOMATION & WORKFLOWS
+// ==========================================
+
+model Automation {
+  id                String    @id @default(cuid())
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  projectId         String?
+  project           Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  
+  name              String
+  description       String?
+  
+  trigger           String    // webhook, schedule, event, manual
+  triggerConfig     Json
+  
+  actions           Action[]
+  
+  enabled           Boolean   @default(true)
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  @@index([userId])
+}
+
+model Action {
+  id                String    @id @default(cuid())
+  automationId      String
+  automation        Automation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  
+  type              String    // email, webhook, create_task, send_notification
+  config            Json
+  
+  order             Int
+  
+  @@index([automationId])
+}
+
+// ==========================================
+// FINANCE & BILLING
+// ==========================================
+
+model Subscription {
+  id                String    @id @default(cuid())
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  plan              String    // free, pro, enterprise
+  status            String    // active, cancelled, expired
+  
+  priceId           String?
+  amount            Decimal
+  currency          String    @default("USD")
+  
+  renewalDate       DateTime?
+  cancelledAt       DateTime?
+  
+  invoices          Invoice[]
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  @@index([userId])
+}
+
+model Invoice {
+  id                String    @id @default(cuid())
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  subscriptionId    String?
+  subscription      Subscription? @relation(fields: [subscriptionId], references: [id])
+  
+  number            String    @unique
+  amount            Decimal
+  currency          String    @default("USD")
+  
+  status            String    // draft, sent, paid, overdue
+  
+  issueDate         DateTime  @default(now())
+  dueDate           DateTime?
+  paidAt            DateTime?
+  
+  items             InvoiceItem[]
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  
+  @@index([userId])
+}
+
+model InvoiceItem {
+  id                String    @id @default(cuid())
+  invoiceId         String
+  invoice           Invoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  
+  description       String
+  quantity          Int
+  unitPrice         Decimal
+  amount            Decimal
+}
+
+// ==========================================
+// ANALYTICS
+// ==========================================
+
+model Event {
+  id                String    @id @default(cuid())
+  userId            String?
+  
+  eventType         String    // user_signup, task_created, transaction, etc
+  eventData         Json
+  
+  createdAt         DateTime  @default(now())
+  
+  @@index([userId])
+  @@index([eventType])
+  @@index([createdAt])
+}
+
+model Metric {
+  id                String    @id @default(cuid())
+  
+  name              String
+  value             Float
+  timestamp         DateTime  @default(now())
+  metadata          Json?
+  
+  @@index([name])
+  @@index([timestamp])
+}
+
+// ==========================================
+// AUDIT & COMPLIANCE
+// ==========================================
+
+model AuditLog {
+  id                String    @id @default(cuid())
+  userId            String?
+  
+  action            String
+  resource          String
+  changes           Json
+  
+  ipAddress         String?
+  userAgent         String?
+  
+  timestamp         DateTime  @default(now())
+  
+  @@index([userId])
+  @@index([resource])
+  @@index([timestamp])
+}
